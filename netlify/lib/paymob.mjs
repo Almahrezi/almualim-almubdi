@@ -83,6 +83,19 @@ export function sameHmac(a, b) {
 /* ---------- اشتراك نسخة الويب ---------- */
 // السعر يحدده المالك في جدول المنتجات (مثلاً الخصم في مارس). تاريخ الانتهاء يحسبه خادم الاشتراكات من يوم الشراء.
 // يطلب كود/أكواد الاشتراك لطلب مدفوع (مرة واحدة لكل طلب — الخادم يعيد نفس الأكواد إن تكرر الطلب)
+// كود خصم المدارس (خادم الاشتراكات lic-2.6): op = cpQuote (معاينة) أو cpHold (حجز لطلب ref عند إنشاء صفحة الدفع)
+export async function couponCall(cfg, o) {
+  if (!cfg.licenseUrl || !cfg.storeKey) return { ok: false, error: 'not_configured' };
+  const res = await fetch(cfg.licenseUrl, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: o.op, storeKey: cfg.storeKey, code: o.code, qty: o.qty, ref: o.ref || '' }) });
+  return await res.json().catch(() => ({ ok: false, error: 'bad_reply' }));
+}
+export function couponMsg(r) {
+  const e = r && r.error;
+  return e === 'CP_NOT_FOUND' ? 'كود الخصم غير صحيح' : e === 'CP_STOPPED' ? 'كود الخصم موقوف' : e === 'CP_EXPIRED' ? 'انتهت مدة كود الخصم'
+    : e === 'CP_USED_UP' ? 'اكتمل عدد الاشتراكات المتاحة لهذا الكود' : e === 'CP_NOT_ENOUGH' ? 'بقي في هذا الكود ' + (r.left || 0) + ' اشتراك فقط — قلّل العدد في السلة'
+    : e === 'LIMIT' ? 'محاولات كثيرة، حاول بعد ساعة' : 'تعذّر التحقق من كود الخصم، حاول مرة أخرى';
+}
 export async function issueWebCodes(cfg, o) {
   if (!cfg.licenseUrl || !cfg.storeKey) return { ok: false, error: 'not_configured' };
   const res = await fetch(cfg.licenseUrl, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'application/json' },
