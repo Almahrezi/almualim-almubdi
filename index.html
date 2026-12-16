@@ -605,6 +605,17 @@
   .pay-form label span{display:block; font-size:.82rem; font-weight:600; margin-bottom:5px;}
   .pay-form input{width:100%; height:46px; border:1px solid var(--line); border-radius:10px; padding:0 12px; font:inherit; font-size:.95rem; color:var(--ink); background:#fff; outline:none;}
   .pay-form input:focus{border-color:var(--ink);}
+  .cp-box{margin-top:14px; border:1px dashed var(--line); border-radius:12px; padding:10px 12px;}
+  .cp-box > span{display:block; font-size:.82rem; font-weight:600; margin-bottom:6px;}
+  .cp-row{display:flex; gap:8px;}
+  .cp-row input{flex:1; min-width:0; height:42px; border:1px solid var(--line); border-radius:10px; padding:0 12px; font:inherit; font-size:.95rem; letter-spacing:.06em; text-transform:uppercase; direction:ltr; outline:none; background:#fff; color:var(--ink);}
+  .cp-row input:focus{border-color:var(--ink);}
+  .cp-row button{flex:none; height:42px; border:0; border-radius:10px; padding:0 16px; font:inherit; font-weight:700; background:var(--ink); color:#fff; cursor:pointer;}
+  .cp-row button[disabled]{opacity:.55; cursor:default;}
+  .cp-ok{display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:700; color:#13874F;}
+  .cp-ok button{border:0; background:none; color:var(--muted, #667); font:inherit; font-size:.85rem; text-decoration:underline; cursor:pointer;}
+  .cp-msg{font-size:.82rem; color:#B0281D; margin-top:6px; min-height:1em;}
+  .pay-sum .cp-line{color:#13874F;}
   .hint{font-size:.78rem; color:var(--muted);}
   .pay-sum{margin-top:18px; background:var(--soft); border-radius:12px; padding:12px 14px; font-size:.84rem; display:flex; flex-direction:column; gap:6px;}
   .pay-sum div{display:flex; justify-content:space-between; gap:10px;}
@@ -1418,6 +1429,8 @@ const SHOTS = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHCAkIB
   }
   // ---- طريقتا الشراء: دفع إلكتروني (Paymob) أو واتساب ----
   let cartStep = 'list';     // list | pay
+  const WEB_ID = 'pmxohjyfn';  // اشتراك «المعلم المبدع — نسخة الويب» — كود خصم المدارس عليه فقط
+  let cpn = null, cpMsg = '';  // {code, pct, amount} بعد «تطبيق»
   let payError = '';
   const waIcon = () => { const s = document.querySelector('.socials a svg'); return s ? s.outerHTML : ''; };
   const sum = a => a.reduce((s, l) => s + l.u * l.q, 0);
@@ -1458,10 +1471,14 @@ const SHOTS = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHCAkIB
           '<label><span>رقم الهاتف</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="9XXXXXXX" required value="' + esc(saved.phone || '') + '"></label>' +
           '<label><span>البريد الإلكتروني</span><input name="email" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" required value="' + esc(saved.email || '') + '"></label>' +
         '</form>' +
-        '<div class="pay-sum">' + on.map(l => '<div><span>' + esc(l.p.name) + (l.label ? ' (' + esc(l.label) + ')' : '') + ' × ' + l.q + '</span><b>' + fmt(l.u * l.q) + '</b></div>').join('') + '</div>' +
+        (on.some(l => l.p.id === WEB_ID) ? '<div class="cp-box">' + (cpn
+          ? '<div class="cp-ok"><span>✅ خصم ' + cpn.pct + '٪ بالكود <bdi dir="ltr">' + esc(cpn.code) + '</bdi></span><button type="button" data-cprm>إزالة</button></div>'
+          : '<span>🏷️ كود خصم المدرسة (اختياري)</span><div class="cp-row"><input id="cpIn" autocomplete="off" spellcheck="false" maxlength="24" placeholder="الكود" aria-label="كود الخصم"><button type="button" data-cp>تطبيق</button></div><div class="cp-msg" id="cpMsg" role="alert">' + esc(cpMsg) + '</div>') + '</div>' : '') +
+        '<div class="pay-sum">' + on.map(l => '<div><span>' + esc(l.p.name) + (l.label ? ' (' + esc(l.label) + ')' : '') + ' × ' + l.q + '</span><b>' + fmt(l.u * l.q) + '</b></div>').join('') +
+          (cpn ? '<div class="cp-line"><span>خصم المدرسة (' + cpn.pct + '٪)</span><b>− ' + fmt(Math.max(0, sum(on) - cpn.amount)) + '</b></div>' : '') + '</div>' +
         (both ? '<p class="hint" style="margin-top:12px">المنتجات التي تُطلب عبر واتساب تبقى في السلة لتطلبها بعد الدفع.</p>' : '');
       $('#cartFooter').innerHTML =
-        '<div class="tot"><span>المبلغ المطلوب</span><span>' + fmt(sum(on)) + '</span></div>' +
+        '<div class="tot"><span>المبلغ المطلوب</span><span>' + fmt(cpn ? cpn.amount : sum(on)) + '</span></div>' +
         '<button type="submit" form="payForm" class="btn pay-btn" id="payBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>متابعة إلى الدفع الآمن</button>' +
         '<div class="pay-err" id="payErr" role="alert">' + esc(payError) + '</div>' +
         '<p class="legal">ستنتقل إلى صفحة Paymob الآمنة لإدخال بيانات البطاقة.</p>';
@@ -1490,7 +1507,9 @@ const SHOTS = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHCAkIB
   }
 
   $('#cartItems').addEventListener('click', e => {
-    if(e.target.closest('[data-back]')){ cartStep = 'list'; payError = ''; renderCart(); return; }
+    if(e.target.closest('[data-back]')){ cartStep = 'list'; payError = ''; cpn = null; cpMsg = ''; renderCart(); return; }
+    if(e.target.closest('[data-cprm]')){ cpn = null; cpMsg = ''; keepForm(); renderCart(); return; }
+    if(e.target.closest('[data-cp]')){ applyCoupon(); return; }
     const b = e.target.closest('[data-act]'); if(!b) return;
     const k = b.closest('[data-k]').dataset.k;
     let q = cart[k] || 0;
@@ -1513,6 +1532,24 @@ const SHOTS = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHCAkIB
     }
   });
 
+  function keepForm(){ const f = $('#payForm'); if(!f) return; const fd = new FormData(f); store.set('mm_customer', { name:String(fd.get('name') || ''), phone:String(fd.get('phone') || ''), email:String(fd.get('email') || '') }); }
+  async function applyCoupon(){
+    const inp = $('#cpIn'), bt = document.querySelector('[data-cp]'); if(!inp) return;
+    const code = inp.value.replace(/[\s\-_]/g, '').toUpperCase();
+    const say = m => { cpMsg = m; const el = $('#cpMsg'); if(el) el.textContent = m; };
+    if(code.length < 3) return say('اكتب كود الخصم');
+    const on = lines().filter(l => l.p.checkout === 'online');
+    bt.disabled = true; bt.textContent = '…'; say('');
+    try {
+      const res = await fetch('/api/create-payment', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ quote: 1, coupon: code, items: on.map(l => ({id:l.p.id, opt:l.i, qty:l.q})) }) });
+      let d = null; try { d = await res.json(); } catch(_){}
+      if(d && d.ok){ cpn = { code: d.code, pct: d.pct, amount: d.amount }; cpMsg = ''; keepForm(); renderCart(); return; }
+      say((d && d.error) || 'تعذّر التحقق من الكود');
+    } catch(_){ say('تعذّر الاتصال. حاول مرة أخرى.'); }
+    bt.disabled = false; bt.textContent = 'تطبيق';
+  }
+  document.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.id === 'cpIn'){ e.preventDefault(); applyCoupon(); } });
   document.addEventListener('input', e => { if(e.target.closest('#payForm') && payError){ payError = ''; const el = $('#payErr'); if(el) el.textContent = ''; } });
   document.addEventListener('submit', async e => {
     if(e.target.id !== 'payForm') return;
@@ -1528,13 +1565,14 @@ const SHOTS = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHCAkIB
     const btn = $('#payBtn'); btn.disabled = true; btn.lastChild.textContent = 'جاري التحويل…'; err('');
     try {
       const res = await fetch('/api/create-payment', { method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ items: on.map(l => ({id:l.p.id, opt:l.i, qty:l.q})), customer }) });
+        body: JSON.stringify(Object.assign({ items: on.map(l => ({id:l.p.id, opt:l.i, qty:l.q})), customer }, cpn ? { coupon: cpn.code } : {})) });
       let data = null; try { data = await res.json(); } catch(_){}
       if(data && data.ok && data.url){
         store.set('mm_pending', { ref:data.ref, keys:on.map(l => l.k), spec:data.spec || '', it:data.it || '', w:data.w || '', wt:data.wt || '', at:Date.now() });
         location.href = data.url;
         return;
       }
+      if(data && /^CP_/.test(data.code || '')){ cpn = null; cpMsg = data.error; payError = ''; keepForm(); renderCart(); return; }   // الكود لم يعد صالحاً (اكتمل العدد مثلاً)
       err((data && data.error) || 'الدفع الإلكتروني غير متاح حاليًا. يمكنك إتمام الطلب عبر واتساب.');
     } catch(_){
       err('تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.');
