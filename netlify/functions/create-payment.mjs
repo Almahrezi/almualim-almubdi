@@ -1,6 +1,6 @@
 // ينشئ طلب دفع في Paymob ويعيد رابط صفحة الدفع.
 // الأسعار تُحسب هنا من جدول المنتجات — لا يُعتمد على أي سعر يرسله المتصفح.
-import { config as cfgFn, json, loadProducts, checkoutMode, signToken } from '../lib/paymob.mjs';
+import { config as cfgFn, json, loadProducts, checkoutMode, signToken, couponCall, couponMsg } from '../lib/paymob.mjs';
 
 export default async (req) => {
   if (req.method !== 'POST') return json({ ok: false, error: 'Method not allowed' }, 405);
@@ -13,7 +13,9 @@ export default async (req) => {
   try { body = await req.json(); } catch { return json({ ok: false, error: 'طلب غير صالح' }, 400); }
 
   // ---- بيانات العميل ----
-  const c = body.customer || {};
+  const quote = body.quote === true || body.quote === 1;   // معاينة السعر بكود الخصم فقط (بلا دفع)
+  const coupon = String(body.coupon || '').replace(/[\s\-_]/g, '').toUpperCase().slice(0, 24);
+  const c = quote ? { name: 'xx', phone: '+96800000000', email: 'q@q.qq' } : (body.customer || {});
   const name = String(c.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
   const email = String(c.email || '').trim().slice(0, 120);
   let phone = String(c.phone || '').replace(/[\s\-()]/g, '');
@@ -36,6 +38,7 @@ export default async (req) => {
   const items = [];
   const ids = [];
   let webQty = 0, webKind = '';   // اشتراك نسخة الويب
+  const webIdx = [];
   for (const it of list) {
     const p = byId[String(it.id)];
     if (!p) return json({ ok: false, error: 'أحد المنتجات لم يعد متوفرًا، حدّث الصفحة' }, 409);
@@ -50,7 +53,7 @@ export default async (req) => {
     const qty = Math.max(1, Math.min(99, parseInt(it.qty, 10) || 1));
     if (String(p.id) === cfg.webId) {   // اشتراك نسخة الويب ← كود لكل نسخة بعد الدفع
       if (webQty + qty > 10) return json({ ok: false, error: 'الحد الأقصى 10 اشتراكات في الطلب' }, 400);
-      webKind = 'full'; webQty += qty;
+      webKind = 'full'; webQty += qty; webIdx.push(items.length);
     }
     const unit = Math.round(price * cfg.multiplier);
     if (unit <= 0) return json({ ok: false, error: 'سعر "' + p.name + '" غير صالح' }, 400);
@@ -63,11 +66,23 @@ export default async (req) => {
     });
   }
   if (!items.length) return json({ ok: false, error: 'السلة فارغة' }, 400);
+  const ref = 'MM-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+
+  // ---- كود خصم المدارس (اشتراك نسخة الويب فقط): معاينة، أو حجز للطلب قبل صفحة الدفع ----
+  let cp = null;
+  if (coupon) {
+    if (!webQty) return json({ ok: false, error: 'كود الخصم لاشتراك «المعلم المبدع — نسخة الويب» فقط' }, 400);
+    let r;
+    try { r = await couponCall(cfg, { op: quote ? 'cpQuote' : 'cpHold', code: coupon, qty: webQty, ref }); } catch { r = { ok: false }; }
+    if (!r || !r.ok || !(r.pct > 0 && r.pct <= 100)) return json({ ok: false, error: couponMsg(r), code: r && r.error || '' }, 400);
+    cp = r;
+    for (const k of webIdx) { const it = items[k]; it.amount = Math.max(1, Math.round(it.amount * (100 - r.pct) / 100)); it.name = (it.name + ' (خصم ' + r.pct + '%)').slice(0, 50); }
+  } else if (quote) return json({ ok: false, error: 'اكتب كود الخصم' }, 400);
   const amount = items.reduce((s, i) => s + i.amount * i.quantity, 0);
+  if (quote) return json({ ok: true, code: cp.code, pct: cp.pct, amount: amount / cfg.multiplier });
 
   // ---- إنشاء طلب الدفع ----
   const origin = new URL(req.url).origin;
-  const ref = 'MM-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   const payload = {
     amount,
     currency: cfg.currency,
@@ -82,7 +97,7 @@ export default async (req) => {
     special_reference: ref,
     notification_url: origin + '/api/paymob-webhook',
     redirection_url: origin + '/api/payment-return',
-    extras: Object.assign({ ref, products: ids.join(',') }, webQty ? { web: webKind + ':' + webQty } : {}),
+    extras: Object.assign({ ref, products: ids.join(',') }, webQty ? { web: webKind + ':' + webQty } : {}, cp ? { coupon: cp.code } : {}),
   };
 
   let res, data;
